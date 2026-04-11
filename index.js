@@ -1,0 +1,47 @@
+#!/usr/bin/env node
+
+import { program } from 'commander';
+import saveCommand from './commands/save.js';
+import listCommand from './commands/list.js';
+import restoreCommand from './commands/restore.js';
+import loginCommand from './commands/login.js';
+import startRepl from './lib/repl.js';
+
+program
+  .name('codectrl')
+  .description('CLI tool to archive coding projects safely')
+  .version('1.0.0');
+
+program
+  .command('login')
+  .description('Authenticate with a GitHub Personal Access Token.')
+  .action(() => {
+    loginCommand();
+  });
+
+program
+  .command('save <path>')
+  .description('Prepare, commit, push, and optionally archive a project.')
+  .action((currPath) => {
+    saveCommand(currPath);
+  });
+
+program
+  .command('list')
+  .description('Show all tracked projects from the local registry with their status.')
+  .action(() => {
+    listCommand();
+  });
+
+program
+  .command('restore <name>')
+  .description('Clone a previously archived project back from its remote repository.')
+  .action((name) => {
+    restoreCommand(name);
+  });
+
+if (process.argv.slice(2).length === 0) {
+  startRepl();
+} else {
+  program.parse(process.argv);
+}

@@ -6,6 +6,7 @@ import listCommand from './commands/list.js';
 import restoreCommand from './commands/restore.js';
 import loginCommand from './commands/login.js';
 import removeCommand from './commands/remove.js';
+import archiveCommand from './commands/archive.js';
 import startRepl from './lib/repl.js';
 
 program
@@ -46,6 +47,13 @@ program
   .description('Stop tracking an archived or local project record.')
   .action((name) => {
     removeCommand(name);
+  });
+
+program
+  .command('archive <name>')
+  .description('Delete local project files for an already tracked project.')
+  .action((name) => {
+    archiveCommand(name);
   });
 
 if (process.argv.slice(2).length === 0) {

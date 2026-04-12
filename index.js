@@ -5,6 +5,7 @@ import saveCommand from './commands/save.js';
 import listCommand from './commands/list.js';
 import restoreCommand from './commands/restore.js';
 import loginCommand from './commands/login.js';
+import removeCommand from './commands/remove.js';
 import startRepl from './lib/repl.js';
 
 program
@@ -38,6 +39,13 @@ program
   .description('Clone a previously archived project back from its remote repository.')
   .action((name) => {
     restoreCommand(name);
+  });
+
+program
+  .command('remove <name>')
+  .description('Stop tracking an archived or local project record.')
+  .action((name) => {
+    removeCommand(name);
   });
 
 if (process.argv.slice(2).length === 0) {

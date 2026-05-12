@@ -1,5 +1,7 @@
 import inquirer from 'inquirer';
 import path from 'path';
+import ora from 'ora';
+import chalk from 'chalk';
 import { getGithubToken } from '../lib/registry.js';
 import { getRemoteRepos } from '../lib/github.js';
 import { cloneRepo } from '../lib/git.js';
@@ -7,16 +9,17 @@ import { cloneRepo } from '../lib/git.js';
 export default async function cloneCommand(currentPath) {
   const token = await getGithubToken();
   if (!token) {
-    console.error('Error: You must login first to fetch remote GitHub repos! Run: login');
+    console.error(chalk.red('Error: You must login first to fetch remote GitHub repos! Run: login'));
     return;
   }
 
-  console.log('Fetching your GitHub repositories...');
+  const fetchSpinner = ora('Fetching your GitHub repositories...').start();
   try {
     const repos = await getRemoteRepos(token);
-    
+    fetchSpinner.succeed('Repositories fetched.');
+
     if (repos.length === 0) {
-      console.log('No repositories found on your GitHub account.');
+      console.log(chalk.yellow('No repositories found on your GitHub account.'));
       return;
     }
 
@@ -33,11 +36,12 @@ export default async function cloneCommand(currentPath) {
     ]);
 
     const targetPath = path.resolve(currentPath, selectedRepo.name);
-    console.log(`Cloning ${selectedRepo.name} into ${targetPath}...`);
+    const cloneSpinner = ora(`Cloning ${chalk.cyan(selectedRepo.name)} into ${chalk.cyan(targetPath)}...`).start();
     await cloneRepo(selectedRepo.clone_url, targetPath);
-    console.log(`Successfully cloned into ${targetPath}`);
+    cloneSpinner.succeed(chalk.green(`Successfully cloned into ${targetPath}`));
 
   } catch (e) {
-    console.error('Failed to clone repository:', e.message);
+    // If spinner exists but isn't accessible here easily, we could check for it, but fetchSpinner was succeeded above.
+    console.error(chalk.red('Failed to fetch/clone repository:'), e.message);
   }
 }

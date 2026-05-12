@@ -1,4 +1,6 @@
 import inquirer from 'inquirer';
+import ora from 'ora';
+import chalk from 'chalk';
 import { setGithubToken } from '../lib/registry.js';
 import { verifyToken } from '../lib/github.js';
 
@@ -12,12 +14,12 @@ export default async function loginCommand() {
     }
   ]);
 
-  console.log('Verifying token...');
+  const verifySpinner = ora('Verifying token...').start();
   try {
     const username = await verifyToken(answers.token);
     await setGithubToken(answers.token);
-    console.log(`Success! Logged into GitHub as: ${username}`);
+    verifySpinner.succeed(chalk.green(`Success! Logged into GitHub as: ${username}`));
   } catch (e) {
-    console.error('Login failed! Invalid or expired token.');
+    verifySpinner.fail(chalk.red('Login failed! Invalid or expired token.'));
   }
 }

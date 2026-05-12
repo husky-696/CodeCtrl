@@ -1,6 +1,8 @@
 import fs from 'fs-extra';
 import path from 'path';
 import inquirer from 'inquirer';
+import ora from 'ora';
+import chalk from 'chalk';
 import { checkIsGitRepo, initGitRepo, commitAll, getRemotes, addRemote, pushToRemote } from '../lib/git.js';
 import { addOrUpdateProject, getGithubToken, setGithubToken } from '../lib/registry.js';
 import { verifyToken, createRepo } from '../lib/github.js';
@@ -12,22 +14,24 @@ export default async function saveCommand(targetPath) {
     // 1. Verify folder exists and is valid
     const stats = await fs.stat(projectPath).catch(() => null);
     if (!stats || !stats.isDirectory()) {
-      console.error(`Error: Path '${projectPath}' does not exist or is not a directory.`);
+      console.error(chalk.red(`Error: Path '${projectPath}' does not exist or is not a directory.`));
       process.exit(1);
     }
 
     const projectName = path.basename(projectPath);
 
-    console.log(`Starting CodeCtrl save for project: ${projectName}`);
+    console.log(chalk.blue(`Starting CodeCtrl save for project: `) + chalk.bold(projectName));
 
     // Fetch Token Logic
     let token = await getGithubToken();
     let githubUser = null;
     if (token) {
+      const tokenSpinner = ora('Verifying GitHub token...').start();
       try {
         githubUser = await verifyToken(token);
+        tokenSpinner.succeed(`Authenticated as ${chalk.green(githubUser)}`);
       } catch (e) {
-        console.warn('Saved GitHub token is invalid. Proceeding without it.');
+        tokenSpinner.warn(chalk.yellow('Saved GitHub token is invalid. Proceeding without it.'));
         token = null;
       }
     }
@@ -35,13 +39,15 @@ export default async function saveCommand(targetPath) {
     // 2. Check if git repo
     const isGit = await checkIsGitRepo(projectPath);
     if (!isGit) {
-      console.log('Not a git repository. Initializing git...');
+      const gitSpinner = ora('Not a git repository. Initializing git...').start();
       await initGitRepo(projectPath);
+      gitSpinner.succeed('Initialized git repository.');
     }
 
     // 3. Stage and commit all
-    console.log('Staging and committing files...');
+    const commitSpinner = ora('Staging and committing files...').start();
     await commitAll(projectPath);
+    commitSpinner.succeed('Files staged and committed.');
 
     // 4. Check for remotes
     const remotes = await getRemotes(projectPath);
@@ -50,7 +56,7 @@ export default async function saveCommand(targetPath) {
     // If no remote, try to create it natively!
     if (!remoteUrl) {
       if (!token) {
-        console.log('No GitHub connection found in registry.');
+        console.log(chalk.yellow('No GitHub connection found in registry.'));
         const answers = await inquirer.prompt([
           {
             type: 'password',
@@ -59,25 +65,27 @@ export default async function saveCommand(targetPath) {
           }
         ]);
         if (answers.newToken) {
+          const tokenSpinner = ora('Verifying new token...').start();
           try {
             githubUser = await verifyToken(answers.newToken);
             token = answers.newToken;
             await setGithubToken(token);
-            console.log(`Successfully connected to GitHub as: ${githubUser}`);
+            tokenSpinner.succeed(`Successfully connected to GitHub as: ${chalk.green(githubUser)}`);
           } catch (e) {
-            console.error('Invalid token. Aborting automated creation.');
+            tokenSpinner.fail(chalk.red('Invalid token. Aborting automated creation.'));
           }
         }
       }
 
       if (token && githubUser) {
-        console.log(`Automatically creating a private repository "${projectName}" on GitHub...`);
+        const createSpinner = ora(`Automatically creating a private repository "${projectName}" on GitHub...`).start();
         try {
           const cloneUrl = await createRepo(token, projectName);
           remoteUrl = cloneUrl;
+          createSpinner.succeed(`Created repository on GitHub.`);
         } catch (e) {
-          console.error(`Failed to create repo via API: ${e.message}`);
-          console.error('Check if the repository already exists or if your token has "repo" permissions.');
+          createSpinner.fail(chalk.red(`Failed to create repo via API: ${e.message}`));
+          console.error(chalk.yellow('Check if the repository already exists or if your token has "repo" permissions.'));
           process.exit(1);
         }
       }
@@ -94,10 +102,11 @@ export default async function saveCommand(targetPath) {
         remoteUrl = answers.remoteUrl;
       }
 
-      console.log('Adding remote "origin"...');
+      const remoteSpinner = ora('Adding remote "origin"...').start();
       await addRemote(projectPath, 'origin', remoteUrl);
+      remoteSpinner.succeed('Remote "origin" added.');
     } else {
-      console.log(`Found existing remote: ${remoteUrl}`);
+      console.log(chalk.cyan(`Found existing remote: ${remoteUrl}`));
     }
 
     // Rewrite the push action if we have a token, to bypass prompts cleanly!
@@ -107,19 +116,19 @@ export default async function saveCommand(targetPath) {
         pushUrl = pushUrl.replace('https://github.com/', `https://${githubUser}:${token}@github.com/`);
         // Instead of modifying the repo config permanently, we can push explicitly using the URL.
         // But pushToRemote uses origin by default. Instead we can change the URL temporarily.
-        console.log('Using saved GitHub Token to silently push without prompting for password...');
+        console.log(chalk.gray('Using saved GitHub Token to silently push without prompting for password...'));
         await fs.remove(path.join(projectPath, '.git/credentials')).catch(()=>{}); // force ignore local override
     }
 
     // 5. Push to remote
-    console.log('Pushing to remote...');
+    const pushSpinner = ora('Pushing to remote...').start();
     try {
       if (token && pushUrl.startsWith('https://')) {
           const { stdout } = await execAsync('git branch --show-current', { cwd: projectPath });
           const branch = stdout.trim() || 'main';
           const { spawn } = await import('child_process');
           const spawnAsync = (command, args, options = {}) => new Promise((resolve, reject) => {
-            const child = spawn(command, args, { stdio: 'inherit', ...options });
+            const child = spawn(command, args, { stdio: 'ignore', ...options }); // Ignore stdio so spinner stays clean
             child.on('close', code => code === 0 ? resolve() : reject(new Error(`Exit ${code}`)));
             child.on('error', reject);
           });
@@ -128,10 +137,10 @@ export default async function saveCommand(targetPath) {
       } else {
         await pushToRemote(projectPath);
       }
-      console.log('Push confirmed successful.');
+      pushSpinner.succeed('Push confirmed successful.');
     } catch (e) {
-      console.error('Error during push. Aborting archiving to keep files safe.');
-      console.error(e.stderr || e.message);
+      pushSpinner.fail(chalk.red('Error during push. Aborting archiving to keep files safe.'));
+      console.error(chalk.red(e.stderr || e.message));
       process.exit(1);
     }
 
@@ -147,9 +156,9 @@ export default async function saveCommand(targetPath) {
 
     let status = 'local';
     if (shouldArchive) {
-      console.log('Deleting local folder...');
+      const deleteSpinner = ora('Deleting local folder...').start();
       await fs.remove(projectPath);
-      console.log(`Folder ${projectPath} deleted.`);
+      deleteSpinner.succeed(`Folder ${chalk.cyan(projectPath)} deleted.`);
       status = 'archived';
     }
 
@@ -162,10 +171,10 @@ export default async function saveCommand(targetPath) {
       status,
     });
 
-    console.log('Project successfully saved and registered.');
+    console.log(chalk.green('Project successfully saved and registered.'));
 
   } catch (e) {
-    console.error('An unexpected error occurred:', e.message);
+    console.error(chalk.red('An unexpected error occurred:'), e.message);
   }
 }
 
